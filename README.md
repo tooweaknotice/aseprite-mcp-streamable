@@ -2,11 +2,11 @@
 
 A Python MCP server that gives AI assistants full control over [Aseprite](https://www.aseprite.org/) for creating pixel art and animated sprites.
 
-**152 tools across 24 categories** — canvas, drawing, layers, animation, palettes, effects, slices, tilemaps, exports, visual-feedback/analysis tools, a raw Lua escape hatch, and a live-view bridge into the open Aseprite GUI. The tool set is designed so an LLM has everything it needs to produce *good* pixel art, not just primitives: shading ramps with hue shifting, ordered dithering, outlines, retro palette presets with quantization, onion-skin renders, and frame diffing, bounds and lint checks for animation work.
+**147 tools across 24 categories** — canvas, drawing, layers, animation, palettes, effects, slices, tilemaps, exports, visual-feedback/analysis tools, a raw Lua escape hatch, and a live-view bridge into the open Aseprite GUI. The tool set is designed so an LLM has everything it needs to produce *good* pixel art, not just primitives: shading ramps with hue shifting, ordered dithering, outlines, retro palette presets with quantization, onion-skin renders, and frame diffing, bounds and lint checks for animation work.
 
 ## Studio workflow
 
-These 21 tools cover safe editing, reference conversion, variants, motion checks and delivery. Use absolute paths: relative paths resolve inside the server's working directory. Frame indices are 1-based; pixels start at (0, 0). The tools below are disk-based: they run the Aseprite CLI on files, not a connection to an open editor. Save any GUI edits first. For drawing into the open GUI instead, see [Live view](#live-view-gui).
+These 21 tools cover safe editing, reference conversion, variants, motion checks and delivery. Use absolute paths: relative paths resolve inside the server's working directory. Frame indices are 1-based; pixels start at (0, 0). The tools below are disk-based: they run the Aseprite CLI on files, not a connection to an open editor. Save any GUI edits first. To see results in the open GUI, see [Live view](#live-view-gui).
 
 ### Safe editing and batch operations
 
@@ -54,7 +54,7 @@ The server speaks MCP over **stdio** by default (`uv run -m aseprite_mcp`), whic
 
 ## Live view (GUI)
 
-Seven `live_*` tools draw into the sprite **open in the Aseprite GUI** instead of a file: `live_view_ping`, `live_draw_rows`, `live_clear_region`, `live_resize_canvas`, `live_delete_frame`, `live_sprite_info`, `live_preview_png`. Edits appear immediately, are undoable, and work on unsaved sprites. Use them for iterative, watch-it-happen work; use the batch tools for files, automation, and exports.
+Two `live_*` tools bridge the GUI: `live_view_ping` checks the extension, and `live_refresh(filename, layer_name, frame_index)` copies one layer/frame from a file drawn by the batch tools onto the sprite **open in the Aseprite GUI**. Draw with the full batch toolset (draw_rows, draw_line, fill_area, ...) and refresh to watch the result appear. The refresh is a single undoable edit, but the sprite must be saved first (the file is the source of truth).
 
 Aseprite Lua has no sockets and only runs on the GUI thread, so the transport is a **file queue**: the server writes `req-<id>.json` into a shared folder, the `extension/live-view` Lua extension polls it every second, applies the request with `app.transaction` + `putPixel`, and writes `res-<id>.json` back. On Windows the queue defaults to `%APPDATA%\aseprite-mcp` (no setup needed); override with **File > Live View: Set Queue Folder...**. Install steps: [`extension/README.md`](extension/README.md).
 

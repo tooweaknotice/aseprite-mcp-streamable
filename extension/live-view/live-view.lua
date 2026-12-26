@@ -1,11 +1,14 @@
--- Live View: draws into the open sprite from JSON request files written by
--- the aseprite-mcp server. The server writes req-<id>.json into the queue
--- folder; this extension polls it every second (Timer), applies the request,
--- and writes res-<id>.json back. Set the queue folder to the host path of
--- the server's /work/.live folder (see extension/README.md).
+-- Live View: refresh the open sprite from a file drawn by the batch tools.
 --
--- Live view only: the batch tools remain the engine. Edits are undoable in
--- the GUI and are not saved unless the user saves.
+-- The server writes req-<id>.json into the queue folder; this extension
+-- polls it every second (Timer), opens the referenced .aseprite file, and
+-- composites the requested layer/frame onto the open sprite. All drawing
+-- happens server-side with the batch tools (draw_rows, draw_line, ...);
+-- the extension never draws. Set the queue folder to the host path of the
+-- server's ASEPRITE_LIVE_QUEUE folder (see extension/README.md).
+--
+-- Live view only: edits are applied to the open sprite and are undoable in
+-- the GUI; they are not saved unless the user saves.
 
 local timer = nil
 
@@ -30,8 +33,7 @@ local function basename(path)
 end
 
 -- A new sprite reports its title (e.g. "Untitled") as its filename, not a
--- path. Such sprites have no file identity to guard against, so draws go
--- into the active sprite without requiring a save first.
+-- path. Such sprites have no file identity to guard against.
 local function is_unsaved(spr)
   local f = spr.filename or ""
   return not f:find("%.aseprite$") and not f:find("[/\\]")
@@ -52,23 +54,6 @@ local function list_requests(dir)
   return names
 end
 
-local function hex_to_color(hex)
-  hex = hex:gsub("^#", "")
-  if #hex == 3 then
-    return app.pixelColor.rgba(
-      tonumber(hex:sub(1, 1) .. hex:sub(1, 1), 16),
-      tonumber(hex:sub(2, 2) .. hex:sub(2, 2), 16),
-      tonumber(hex:sub(3, 3) .. hex:sub(3, 3), 16), 255)
-  elseif #hex == 6 or #hex == 8 then
-    return app.pixelColor.rgba(
-      tonumber(hex:sub(1, 2), 16),
-      tonumber(hex:sub(3, 4), 16),
-      tonumber(hex:sub(5, 6), 16),
-      #hex == 8 and tonumber(hex:sub(7, 8), 16) or 255)
-  end
-  error("bad hex color: " .. hex)
-end
-
 local function find_layer(spr, name)
   for _, layer in ipairs(spr.layers) do
     if not layer.isGroup and layer.name == name then
@@ -78,7 +63,7 @@ local function find_layer(spr, name)
   return nil
 end
 
-local function do_draw_rows(req)
+local function do_refresh(req)
   local spr = app.sprite
   if not spr then error("no sprite open") end
   if req.filename and req.filename ~= "" and not is_unsaved(spr)
@@ -86,47 +71,38 @@ local function do_draw_rows(req)
     error("open sprite is " .. spr.filename .. ", expected " .. req.filename)
   end
   local frame_index = req.frame_index or 1
-  if frame_index < 1 then
-    error("frame_index out of range")
-  end
-  while #spr.frames < frame_index do
-    spr:newFrame() -- append at end; positional insert overshot by one
-  end
-  local layer = find_layer(spr, req.layer_name)
-  if not layer then
-    if req.create_if_missing then
+  if frame_index < 1 then error("frame_index out of range") end
+  while #spr.frames < frame_index do spr:newFrame() end
+
+  local tmp = app.open(req.file)
+  if not tmp then error("could not open " .. req.file) end
+  local ok, err = pcall(function()
+    if frame_index > #tmp.frames then error("frame_index out of range in source") end
+    local src_layer = find_layer(tmp, req.layer_name)
+    if not src_layer then error("layer not found in source: " .. tostring(req.layer_name)) end
+    local src_cel = src_layer:cel(tmp.frames[frame_index])
+    if not src_cel then error("no cel at that layer/frame in source") end
+
+    local layer = find_layer(spr, req.layer_name)
+    if not layer then
       layer = spr:newLayer()
       layer.name = req.layer_name
-    else
-      error("layer not found: " .. tostring(req.layer_name))
     end
-  end
-  app.transaction("live-view draw_rows", function()
     local cel = nil
     for _, c in ipairs(spr.cels) do
-      if c.layer == layer and c.frameNumber == frame_index then
-        cel = c
-        break
-      end
+      if c.layer == layer and c.frameNumber == frame_index then cel = c; break end
     end
-    if not cel then
-      cel = spr:newCel(layer, frame_index)
-    end
-    local img = cel.image
-    for row_idx, row in ipairs(req.rows) do
-      for col_idx = 1, #row do
-        local hex = req.legend[row:sub(col_idx, col_idx)]
-        if hex then
-          local px, py = (req.x or 0) + col_idx - 1, (req.y or 0) + row_idx - 1
-          if px >= 0 and py >= 0 and px < img.width and py < img.height then
-            img:putPixel(px, py, hex_to_color(hex))
-          end
-        end
-      end
-    end
+    if not cel then cel = spr:newCel(layer, frame_index) end
+    app.transaction("live-view refresh", function()
+      local img = cel.image
+      img:clear()
+      img:drawImage(src_cel.image, src_cel.position.x, src_cel.position.y)
+    end)
   end)
-  app.refresh() -- putPixel edits don't repaint the canvas on their own
-  return "drawn " .. #req.rows .. " rows"
+  tmp:close()
+  if not ok then error(err) end
+  app.refresh()
+  return "refreshed " .. req.layer_name .. " frame " .. frame_index
 end
 
 local function handle_request(req_path, dir)
@@ -136,91 +112,8 @@ local function handle_request(req_path, dir)
   local ok, message
   if req.op == "ping" then
     ok, message = true, "live-view extension responding"
-  elseif req.op == "sprite_info" then
-    local spr = app.sprite
-    if not spr then
-      ok, message = false, "no sprite open"
-    else
-      local layers = {}
-      for _, layer in ipairs(spr.layers) do
-        layers[#layers + 1] = { name = layer.name, visible = layer.isVisible, opacity = layer.opacity }
-      end
-      ok = true
-      message = json.encode({
-        filename = spr.filename, width = spr.width, height = spr.height,
-        frames = #spr.frames, cels = #spr.cels, layers = layers,
-      })
-    end
-  elseif req.op == "resize_canvas" then
-    local success, result = pcall(function()
-      local spr = app.sprite
-      if not spr then error("no sprite open") end
-      if req.width < 1 or req.height < 1 then error("bad size") end
-      app.transaction("live-view resize_canvas", function()
-        spr:resize(req.width, req.height, 0, 0)
-      end)
-      app.refresh()
-      return "resized to " .. req.width .. "x" .. req.height
-    end)
-    ok, message = success, success and result or tostring(result)
-  elseif req.op == "delete_frame" then
-    local success, result = pcall(function()
-      local spr = app.sprite
-      if not spr then error("no sprite open") end
-      if req.frame_index < 1 or req.frame_index > #spr.frames then
-        error("frame_index out of range")
-      end
-      app.transaction("live-view delete_frame", function()
-        spr:deleteFrame(req.frame_index)
-      end)
-      app.refresh()
-      return "deleted frame " .. req.frame_index
-    end)
-    ok, message = success, success and result or tostring(result)
-  elseif req.op == "draw_rows" then
-    local success, result = pcall(do_draw_rows, req)
-    ok, message = success, success and result or tostring(result)
-  elseif req.op == "clear_region" then
-    local success, result = pcall(function()
-      local spr = app.sprite
-      if not spr then error("no sprite open") end
-      local layer = find_layer(spr, req.layer_name)
-      if not layer then error("layer not found: " .. tostring(req.layer_name)) end
-      if req.frame_index < 1 or req.frame_index > #spr.frames then
-        error("frame_index out of range")
-      end
-      app.transaction("live-view clear_region", function()
-        local cel = nil
-        for _, c in ipairs(spr.cels) do
-          if c.layer == layer and c.frameNumber == req.frame_index then cel = c; break end
-        end
-        if not cel then cel = spr:newCel(layer, req.frame_index) end
-        local img = cel.image
-        local clear = app.pixelColor.rgba(0, 0, 0, 0)
-        for py = req.y, req.y + req.height - 1 do
-          for px = req.x, req.x + req.width - 1 do
-            if px >= 0 and py >= 0 and px < img.width and py < img.height then
-              img:putPixel(px, py, clear)
-            end
-          end
-        end
-      end)
-      app.refresh()
-      return "cleared " .. req.width .. "x" .. req.height
-    end)
-    ok, message = success, success and result or tostring(result)
-  elseif req.op == "preview_png" then
-    local success, result = pcall(function()
-      local spr = app.sprite
-      if not spr then error("no sprite open") end
-      local img = Image(spr.width, spr.height, ColorMode.RGB)
-      img:drawSprite(spr, req.frame_index or 1)
-      -- req.output is a container path (/queue/…); write by basename
-      -- into this host queue folder instead.
-      local output = app.fs.joinPath(dir, basename(req.output))
-      img:saveAs(output)
-      return "preview saved: " .. output
-    end)
+  elseif req.op == "refresh" then
+    local success, result = pcall(do_refresh, req)
     ok, message = success, success and result or tostring(result)
   else
     ok, message = false, "unknown op: " .. tostring(req.op)
