@@ -32,13 +32,6 @@ local function basename(path)
   return (path:gsub("\\", "/"):match("([^/]+)$") or path)
 end
 
--- A new sprite reports its title (e.g. "Untitled") as its filename, not a
--- path. Such sprites have no file identity to guard against.
-local function is_unsaved(spr)
-  local f = spr.filename or ""
-  return not f:find("%.aseprite$") and not f:find("[/\\]")
-end
-
 -- app.fs.listFiles, not io.popen: running a command triggers Aseprite's
 -- security prompt (Execute access) on every poll until it is cached.
 local function list_requests(dir)
@@ -66,9 +59,12 @@ end
 local function do_refresh(req)
   local spr = app.sprite
   if not spr then error("no sprite open") end
-  if req.filename and req.filename ~= "" and not is_unsaved(spr)
-      and basename(spr.filename):lower() ~= basename(req.filename):lower() then
-    error("open sprite is " .. spr.filename .. ", expected " .. req.filename)
+  -- Strict identity: the open sprite must be saved as the requested file.
+  -- No unsaved exemption -- an unsaved sprite has no verifiable identity,
+  -- and a refresh must never paint into the wrong document.
+  if not req.filename or req.filename == ""
+      or basename(spr.filename or ""):lower() ~= basename(req.filename):lower() then
+    error("open sprite is " .. tostring(spr.filename) .. ", expected " .. tostring(req.filename))
   end
   local frame_index = req.frame_index or 1
   if frame_index < 1 then error("frame_index out of range") end
@@ -123,8 +119,8 @@ local function handle_request(req_path, dir)
   os.remove(req_path)
 end
 
--- Windows default: %APPDATA%\aseprite-mcp, which Docker bind-mounts as
--- /queue. The dialog can still override this with any shared folder.
+-- Windows default: %APPDATA%\aseprite-mcp. The dialog can still
+-- override this with any shared folder.
 local function default_queue_dir()
   local appdata = os.getenv("APPDATA")
   if appdata and appdata ~= "" then

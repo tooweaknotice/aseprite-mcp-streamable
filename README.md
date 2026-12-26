@@ -49,14 +49,13 @@ Run `uv run --locked pytest -q` with a real Aseprite executable on PATH or confi
 
 The server speaks MCP over **stdio** by default (`uv run -m aseprite_mcp`), which is all most clients need. Set `ASEPRITE_MCP_TRANSPORT=streamable-http` to serve over HTTP instead — `ASEPRITE_MCP_HOST` (default `0.0.0.0`) and `ASEPRITE_MCP_PORT` (default `8000`) pick the listen address. There is no auth on HTTP: bind it only on a trusted network.
 
-- **Windows, native:** `docker compose down`, then `.\run-windows.ps1`. It points `ASEPRITE_PATH` at your local `aseprite.exe` (default `C:\Program Files\Aseprite\aseprite.exe`) and serves on `http://0.0.0.0:8000/mcp`. Batch tools and live view both work against the local install.
-- **Docker:** `docker compose up -d --build` serves the same HTTP endpoint from a container. Batch tools then need an Aseprite binary *inside* the container — the entrypoint installs one via SteamCMD if `STEAM_USERNAME`/`STEAM_PASSWORD` are set in `.env` (see `sample.env`). Live view works from Docker too, via the `%APPDATA%\aseprite-mcp` queue folder mounted as `/queue`.
+- **Windows, native:** `.\run-windows.ps1` from the repo root. It points `ASEPRITE_PATH` at your local `aseprite.exe` (default `C:\Program Files\Aseprite\aseprite.exe`) and serves on `http://0.0.0.0:8000/mcp`. Batch tools and live view both work against the local install.
 
 ## Live view (GUI)
 
 Two `live_*` tools bridge the GUI: `live_view_ping` checks the extension, and `live_refresh(filename, layer_name, frame_index)` copies one layer/frame from a file drawn by the batch tools onto the sprite **open in the Aseprite GUI**. Draw with the full batch toolset (draw_rows, draw_line, fill_area, ...) and refresh to watch the result appear. The refresh is a single undoable edit, but the sprite must be saved first (the file is the source of truth).
 
-Aseprite Lua has no sockets and only runs on the GUI thread, so the transport is a **file queue**: the server writes `req-<id>.json` into a shared folder, the `extension/live-view` Lua extension polls it every second, applies the request with `app.transaction` + `putPixel`, and writes `res-<id>.json` back. On Windows the queue defaults to `%APPDATA%\aseprite-mcp` (no setup needed); override with **File > Live View: Set Queue Folder...**. Install steps: [`extension/README.md`](extension/README.md).
+Aseprite Lua has no sockets and only runs on the GUI thread, so the transport is a **file queue**: the server writes `req-<id>.json` into a shared folder, the `extension/live-view` Lua extension polls it every second, opens the referenced file and composites the layer/frame onto the open sprite inside `app.transaction`, then writes `res-<id>.json` back. On Windows the queue defaults to `%APPDATA%\aseprite-mcp` (no setup needed); override with **File > Live View: Set Queue Folder...**. Install steps: [`extension/README.md`](extension/README.md).
 
 ## Examples
 
@@ -154,6 +153,7 @@ The Fable 5 tasks recreate the benchmark from [Draw Me a Swordsman](https://ljvm
 | [Variants](#references-and-variants) | 3 | Mirrored animations, direction variants, character recolors |
 | [Motion checks](#review-and-deliver) | 3 | Contact sheets, loop-seam and foot-sliding diagnostics |
 | [Style & asset packs](#review-and-deliver) | 3 | Shared style profiles, style validation, PNG/JSON asset packs |
+| [Live view](#live-view-gui) | 2 | Refresh the open GUI sprite from a file drawn by the batch tools |
 
 ### Canvas
 
@@ -435,43 +435,6 @@ The server also sends short pixel-art rules as MCP `instructions` when a client 
 4. **Look at your work**: `view_sprite` after every pass (`region` to zoom in), fix, repeat. Use `get_color_stats` to keep the palette tight and `lint_sprite` to catch stray and detached pixels.
 5. **Shade with intent**: `adjust_hsl` for shadow layers, `apply_dither_gradient` for blends, `outline_cel` for readability.
 6. **Animate with the cel tools**: `propagate_cels`, then `tween_cel_positions_eased` / `oscillate_cel_positions`; verify with `view_sprite`, `compare_frames` and `get_bounds`; export with `export_animation` or `export_tag`.
-
-## Docker Usage
-
-### Quick Start
-
-Build and run the Docker image:
-```bash
-docker build -t aseprite-mcp:latest .
-docker run -it --rm aseprite-mcp:latest
-```
-
-Or use the provided build scripts:
-- **Linux/macOS**: `chmod +x build-docker.sh && ./build-docker.sh`
-- **Windows**: `.\build-docker.ps1`
-
-### Using Docker Compose
-```bash
-# Production
-docker-compose up aseprite-mcp
-
-# Development mode
-docker-compose --profile dev up aseprite-mcp-dev
-```
-
-See [DOCKER.md](DOCKER.md) for detailed Docker setup instructions.
-
-### Optional: Install Aseprite via Steam
-
-To have the container install Aseprite via SteamCMD at startup, provide Steam credentials:
-
-```powershell
-# Create a .env with STEAM_USERNAME/STEAM_PASSWORD (and optional STEAM_GUARD_CODE)
-# Then
-docker run --rm -i --env-file .env aseprite-mcp:latest
-```
-
-If installed, the binary will be at `/opt/steamapps/common/Aseprite/aseprite` and `ASEPRITE_PATH` will be picked up automatically.
 
 ## Local Installation
 

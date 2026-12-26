@@ -1,8 +1,7 @@
 # Run the aseprite-mcp server natively on Windows (streamable-http).
 # Uses the locally installed Aseprite instead of a container.
 # Pi already points at http://host.docker.internal:8000/mcp, so no Pi
-# config change is needed. Stop the Docker server first (port 8000 clash):
-#   docker compose down
+# config change is needed.
 #
 # Usage:  .\run-windows.ps1
 # Optional:  .\run-windows.ps1 -AsepritePath "C:\path\to\aseprite.exe"

@@ -82,10 +82,9 @@ async def live_refresh(
 
     Draw with the batch tools first (draw_rows, draw_line, ...), then
     call this to see the result in the open Aseprite window. The open
-    sprite must be saved as ``filename`` (or unsaved); the requested
-    layer/frame is cleared and replaced with the file's version. The
-    ``filename`` must be readable by the GUI -- an absolute host path
-    when running natively, or a path under a mounted volume in Docker.
+    sprite must be saved as ``filename``; the requested layer/frame is
+    cleared and replaced with the file's version. The
+    ``filename`` must be readable by the GUI (an absolute host path).
     """
     if not os.path.exists(filename):
         return f"File {filename} not found"

@@ -4,9 +4,7 @@ These tests run each MCP tool against a real Aseprite (ASEPRITE_PATH),
 so they are smoke/integration tests, not unit tests. Tests within a
 file form a sequence on a module-scoped sprite; files are independent.
 
-Scratch files use a private temporary directory for each test run so
-they resolve identically inside the Docker-wrapped Aseprite, which only
-mounts /tmp and /var/folders.
+Scratch files use a private temporary directory for each test run.
 """
 import asyncio
 import os

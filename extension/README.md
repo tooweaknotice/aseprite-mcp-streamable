@@ -12,8 +12,8 @@ all drawing happens server-side. Nothing is saved unless you save.
    (or zip the folder, rename to `live-view.aseprite-extension`, and add it
    via Edit > Preferences > Extensions).
 2. Restart Aseprite. On Windows the queue folder is auto-detected as
-   `%APPDATA%\aseprite-mcp` (the server bind-mounts it as `/queue` — see
-   `docker-compose.yml`); no dialog needed. Use
+   `%APPDATA%\aseprite-mcp` (the server's `ASEPRITE_LIVE_QUEUE`);
+   no dialog needed. Use
    **File > Live View: Set Queue Folder...** only to override it with a
    different shared folder (the server creates it on first use).
 
