@@ -2,11 +2,11 @@
 
 A Python MCP server that gives AI assistants full control over [Aseprite](https://www.aseprite.org/) for creating pixel art and animated sprites.
 
-**145 tools across 24 categories** — canvas, drawing, layers, animation, palettes, effects, slices, tilemaps, exports, visual-feedback/analysis tools, and a raw Lua escape hatch. The tool set is designed so an LLM has everything it needs to produce *good* pixel art, not just primitives: shading ramps with hue shifting, ordered dithering, outlines, retro palette presets with quantization, onion-skin renders, and frame diffing, bounds and lint checks for animation work.
+**152 tools across 24 categories** — canvas, drawing, layers, animation, palettes, effects, slices, tilemaps, exports, visual-feedback/analysis tools, a raw Lua escape hatch, and a live-view bridge into the open Aseprite GUI. The tool set is designed so an LLM has everything it needs to produce *good* pixel art, not just primitives: shading ramps with hue shifting, ordered dithering, outlines, retro palette presets with quantization, onion-skin renders, and frame diffing, bounds and lint checks for animation work.
 
 ## Studio workflow
 
-These 21 tools cover safe editing, reference conversion, variants, motion checks and delivery. Use absolute paths: relative paths resolve inside the server's working directory. Frame indices are 1-based; pixels start at (0, 0). This is a disk-based workflow, not a connection to an open editor. Save any GUI edits first.
+These 21 tools cover safe editing, reference conversion, variants, motion checks and delivery. Use absolute paths: relative paths resolve inside the server's working directory. Frame indices are 1-based; pixels start at (0, 0). The tools below are disk-based: they run the Aseprite CLI on files, not a connection to an open editor. Save any GUI edits first. For drawing into the open GUI instead, see [Live view](#live-view-gui).
 
 ### Safe editing and batch operations
 
@@ -44,6 +44,19 @@ One Aseprite launch and one staged save. An invalid step discards the batch. Use
 - `export_asset_pack` takes `filenames`, a **new** `output_directory`, optional sheet `padding` and optional `profile_filename`. It stages all files before publishing PNG sheets, Aseprite JSON (frame durations and tags), and a portable `manifest.json`. Use `create_slice` with `hitbox:body` for a static rectangle and `set_slice_pivot` for a slice-local origin. No game engine is required.
 
 Run `uv run --locked pytest -q` with a real Aseprite executable on PATH or configured via `ASEPRITE_PATH`.
+
+## Running
+
+The server speaks MCP over **stdio** by default (`uv run -m aseprite_mcp`), which is all most clients need. Set `ASEPRITE_MCP_TRANSPORT=streamable-http` to serve over HTTP instead — `ASEPRITE_MCP_HOST` (default `0.0.0.0`) and `ASEPRITE_MCP_PORT` (default `8000`) pick the listen address. There is no auth on HTTP: bind it only on a trusted network.
+
+- **Windows, native:** `docker compose down`, then `.\run-windows.ps1`. It points `ASEPRITE_PATH` at your local `aseprite.exe` (default `C:\Program Files\Aseprite\aseprite.exe`) and serves on `http://0.0.0.0:8000/mcp`. Batch tools and live view both work against the local install.
+- **Docker:** `docker compose up -d --build` serves the same HTTP endpoint from a container. Batch tools then need an Aseprite binary *inside* the container — the entrypoint installs one via SteamCMD if `STEAM_USERNAME`/`STEAM_PASSWORD` are set in `.env` (see `sample.env`). Live view works from Docker too, via the `%APPDATA%\aseprite-mcp` queue folder mounted as `/queue`.
+
+## Live view (GUI)
+
+Seven `live_*` tools draw into the sprite **open in the Aseprite GUI** instead of a file: `live_view_ping`, `live_draw_rows`, `live_clear_region`, `live_resize_canvas`, `live_delete_frame`, `live_sprite_info`, `live_preview_png`. Edits appear immediately, are undoable, and work on unsaved sprites. Use them for iterative, watch-it-happen work; use the batch tools for files, automation, and exports.
+
+Aseprite Lua has no sockets and only runs on the GUI thread, so the transport is a **file queue**: the server writes `req-<id>.json` into a shared folder, the `extension/live-view` Lua extension polls it every second, applies the request with `app.transaction` + `putPixel`, and writes `res-<id>.json` back. On Windows the queue defaults to `%APPDATA%\aseprite-mcp` (no setup needed); override with **File > Live View: Set Queue Folder...**. Install steps: [`extension/README.md`](extension/README.md).
 
 ## Examples
 
