@@ -11,6 +11,10 @@ from .core.offload import off_loop
 INSTRUCTIONS = """\
 Tools for drawing and animating pixel art in Aseprite. Sprites are small (16-64 px; a scene with a \
 character needs 128 px or more): work in passes and check each one.
+Draw at native 1x1 pixels: one character in a draw_rows pattern is one \
+canvas pixel. Never upscale a small pattern by repeating each character \
+(no 2x/4x/16x block scaling) unless the user explicitly asks for blocky art; \
+instead draw the design at the canvas's own resolution with more detail.
 Use absolute paths. Before risky changes create_snapshot. Prefer batch_operations for multiple edits;
 use explicit layer_name and frame_index. For references use pixelate_image and match_reference_palette.
 Use check_loop_continuity, check_foot_sliding and animation_contact_sheet to inspect motion.

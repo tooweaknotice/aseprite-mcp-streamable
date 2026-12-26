@@ -1,4 +1,7 @@
-version: '3.8'
+# aseprite-mcp (streamable-http fork)
+# Run from this repo root:  docker compose up -d
+# Server: http://localhost:8000/mcp   (ASEPRITE_MCP_PORT to change both ends)
+# Stdio still works without Docker:  ASEPRITE_MCP_TRANSPORT=stdio uv run -m aseprite_mcp
 
 services:
   aseprite-mcp:
@@ -6,38 +9,73 @@ services:
       context: .
       dockerfile: Dockerfile
     image: aseprite-mcp:latest
+    # Local-only image: never try Docker Hub for this bare tag.
+    pull_policy: build
     container_name: aseprite-mcp-server
     restart: unless-stopped
-    # Uncomment the following line if you need to expose ports
-    # ports:
-    #   - "8080:8080"
-    
-    # Mount volumes for development
+    ports:
+      - "${ASEPRITE_MCP_PORT:-8000}:${ASEPRITE_MCP_PORT:-8000}"
+    # No working_dir: the entrypoint runs `uv run -m aseprite_mcp`, which must
+    # start in /app (Dockerfile WORKDIR) to find the project. Use absolute
+    # /work/... paths for art instead of relative ones.
+    environment:
+      ASEPRITE_MCP_TRANSPORT: streamable-http
+      ASEPRITE_MCP_HOST: "0.0.0.0"
+      ASEPRITE_MCP_PORT: "${ASEPRITE_MCP_PORT:-8000}"
+      # Live-view queue: host %APPDATA%\aseprite-mcp <-> /queue (below).
+      # The extension auto-detects %APPDATA% on Windows, no dialog needed.
+      ASEPRITE_LIVE_QUEUE: /queue
+      # Path to Aseprite *inside the container*. Leave unset unless you have one
+      # baked in: the entrypoint auto-detects a Steam install at
+      # $STEAM_INSTALL_DIR/aseprite. A host path here would be meaningless.
+      # ASEPRITE_PATH: /opt/steamapps/common/Aseprite/aseprite
+      ASEPRITE_TIMEOUT_SECONDS: "${ASEPRITE_TIMEOUT_SECONDS:-60}"
+      ASEPRITE_SNAPSHOT_DIR: /data/snapshots
+      # Optional: install Aseprite from Steam at startup (paid app, app 431730).
+      # Supply via a local .env — never commit credentials.
+      STEAM_USERNAME: "${STEAM_USERNAME:-}"
+      STEAM_PASSWORD: "${STEAM_PASSWORD:-}"
+      STEAM_GUARD_CODE: "${STEAM_GUARD_CODE:-}"
+      STEAM_APPID: "${STEAM_APPID:-431730}"
+      STEAM_INSTALL_DIR: "${STEAM_INSTALL_DIR:-/opt/steamapps/common/Aseprite}"
     volumes:
-      - .:/app
-    
-    # Environment variables (copy from sample.env if needed)
+      # Art lives here. Reference it by absolute in-container path, e.g.
+      # filename: "/work/hero.aseprite" (relative paths resolve under /app).
+      - ./work:/work
+      # Live-view queue shared with the host extension. ${APPDATA} is the
+      # host env var (Windows Docker Desktop); on other hosts set this
+      # mount to the queue folder the extension polls instead.
+      - "${APPDATA}/aseprite-mcp:/queue"
+      - snapshots:/data/snapshots
+      # Persists the SteamCMD install across recreates, so Steam Guard is
+      # only needed once. Assumes the default STEAM_INSTALL_DIR.
+      - aseprite-steam:/opt/steamapps/common/Aseprite
+      # Do NOT mount `.:/app`: it shadows the .venv built by `uv sync` in the
+      # Dockerfile and the server fails to start.
     # env_file:
     #   - .env
-    
-    # Override entrypoint for development
-    # entrypoint: ["tail", "-f", "/dev/null"]
-    
-    # For production, use the default entrypoint
-    stdin_open: true
-    tty: true
 
-  # Optional: Add a development service
+  # Shell access for debugging only.
   aseprite-mcp-dev:
     build:
       context: .
       dockerfile: Dockerfile
     image: aseprite-mcp:latest
+    pull_policy: build
     container_name: aseprite-mcp-dev
-    volumes:
-      - .:/app
-    entrypoint: ["tail", "-f", "/dev/null"]
+    entrypoint: ["/bin/bash"]
     stdin_open: true
     tty: true
-    profiles:
-      - dev
+    working_dir: /work
+    environment:
+      ASEPRITE_SNAPSHOT_DIR: /data/snapshots
+      STEAM_APPID: "${STEAM_APPID:-431730}"
+      STEAM_INSTALL_DIR: "${STEAM_INSTALL_DIR:-/opt/steamapps/common/Aseprite}"
+    volumes:
+      - ./work:/work
+      - snapshots:/data/snapshots
+    profiles: ["dev"]
+
+volumes:
+  snapshots:
+  aseprite-steam:

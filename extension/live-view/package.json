@@ -1,0 +1,14 @@
+{
+  "name": "live-view",
+  "displayName": "Live View (aseprite-mcp)",
+  "description": "Draws into the open sprite from JSON request files written by the aseprite-mcp server.",
+  "version": "0.1.0",
+  "author": { "name": "aseprite-mcp-streamable" },
+  "license": "MIT",
+  "categories": ["Scripts"],
+  "contributes": {
+    "scripts": [
+      { "path": "./live-view.lua" }
+    ]
+  }
+}
