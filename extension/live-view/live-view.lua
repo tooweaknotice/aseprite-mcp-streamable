@@ -108,6 +108,21 @@ local function handle_request(req_path, dir)
   local ok, message
   if req.op == "ping" then
     ok, message = true, "live-view extension responding"
+  elseif req.op == "sprite_info" then
+    local spr = app.sprite
+    if not spr then
+      ok, message = false, "no sprite open"
+    else
+      local layers = {}
+      for _, layer in ipairs(spr.layers) do
+        layers[#layers + 1] = { name = layer.name, visible = layer.isVisible, opacity = layer.opacity }
+      end
+      ok = true
+      message = json.encode({
+        filename = spr.filename, width = spr.width, height = spr.height,
+        frames = #spr.frames, cels = #spr.cels, layers = layers,
+      })
+    end
   elseif req.op == "refresh" then
     local success, result = pcall(do_refresh, req)
     ok, message = success, success and result or tostring(result)

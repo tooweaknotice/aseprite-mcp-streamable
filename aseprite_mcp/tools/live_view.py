@@ -73,6 +73,15 @@ async def live_view_ping() -> str:
 
 
 @mcp.tool()
+async def live_sprite_info() -> str:
+    """Report the sprite open in the Aseprite GUI: filename, size, frames, layers.
+
+    Use to confirm which file a live_refresh will target before calling it.
+    """
+    return _request("sprite_info", {})
+
+
+@mcp.tool()
 async def live_refresh(
     filename: str,
     layer_name: str = "pixel",

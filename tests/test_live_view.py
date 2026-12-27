@@ -47,6 +47,16 @@ def test_ping_round_trip(queue):
         stop.set()
 
 
+def test_sprite_info_round_trip(queue):
+    stop = threading.Event()
+    thread = threading.Thread(target=fake_extension, args=(queue, stop), daemon=True)
+    thread.start()
+    try:
+        assert run(live_view.live_sprite_info()) == "did sprite_info"
+    finally:
+        stop.set()
+
+
 def test_refresh_round_trip(queue, tmp_path):
     art = tmp_path / "art.aseprite"
     art.write_bytes(b"fake")
