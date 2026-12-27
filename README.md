@@ -1,8 +1,12 @@
-# Aseprite MCP Tools
+# Aseprite MCP Tools (streamable fork)
 
 A Python MCP server that gives AI assistants full control over [Aseprite](https://www.aseprite.org/) for creating pixel art and animated sprites.
 
-**147 tools across 24 categories** — canvas, drawing, layers, animation, palettes, effects, slices, tilemaps, exports, visual-feedback/analysis tools, a raw Lua escape hatch, and a live-view bridge into the open Aseprite GUI. The tool set is designed so an LLM has everything it needs to produce *good* pixel art, not just primitives: shading ramps with hue shifting, ordered dithering, outlines, retro palette presets with quantization, onion-skin renders, and frame diffing, bounds and lint checks for animation work.
+**148 tools across 24 categories** — canvas, drawing, layers, animation, palettes, effects, slices, tilemaps, exports, visual-feedback/analysis tools, a raw Lua escape hatch, and a live-view bridge into the open Aseprite GUI. The tool set is designed so an LLM has everything it needs to produce *good* pixel art, not just primitives: shading ramps with hue shifting, ordered dithering, outlines, retro palette presets with quantization, onion-skin renders, and frame diffing, bounds and lint checks for animation work.
+
+## What this fork is for
+
+This fork exists for one setup: **Windows, with Aseprite already installed and already open.** The server runs natively alongside that existing install — no Docker, no second (e.g. Steam) copy of Aseprite, and no closing the GUI. The disk/batch tools shell out to the pre-existing `aseprite.exe` in CLI mode, while the live-view tools talk to the already-open GUI through a file queue ([Live view](#live-view-gui)). Clients connect over the MCP **streamable-http** transport, so a client running elsewhere (e.g. in a container, via `host.docker.internal`) can drive the Aseprite on the Windows host. HTTPS is handled by a TLS-terminating reverse proxy in front of the server — see [Running](#running).
 
 ## Studio workflow
 
@@ -47,13 +51,22 @@ Run `uv run --locked pytest -q` with a real Aseprite executable on PATH or confi
 
 ## Running
 
-The server speaks MCP over **stdio** by default (`uv run -m aseprite_mcp`), which is all most clients need. Set `ASEPRITE_MCP_TRANSPORT=streamable-http` to serve over HTTP instead — `ASEPRITE_MCP_HOST` (default `0.0.0.0`) and `ASEPRITE_MCP_PORT` (default `8000`) pick the listen address. There is no auth on HTTP: bind it only on a trusted network.
+The intended run is **Windows-native, alongside your existing Aseprite install** — keep Aseprite open; the server never launches or replaces it.
 
-- **Windows, native:** `.\run-windows.ps1` from the repo root. It points `ASEPRITE_PATH` at your local `aseprite.exe` (default `C:\Program Files\Aseprite\aseprite.exe`) and serves on `http://0.0.0.0:8000/mcp`. Batch tools and live view both work against the local install.
+1. Install Aseprite normally on Windows (this fork uses that install; it does not install one).
+2. Install Python 3.13+ and `uv`, then clone this repo.
+3. From the repo root, run `.\run-windows.ps1`. It sets `ASEPRITE_PATH` to your local `aseprite.exe` (default `C:\Program Files\Aseprite\aseprite.exe`; override with `-AsepritePath "C:\path\to\aseprite.exe"`), sets `ASEPRITE_LIVE_QUEUE` to `%APPDATA%\aseprite-mcp`, and serves streamable-http on `http://0.0.0.0:8000/mcp`. Batch tools and live view both work against the local install.
+4. Point the MCP client at the endpoint: `http://<windows-host>:8000/mcp` — or `http://host.docker.internal:8000/mcp` from a client running in a container on the same machine.
+
+Environment variables (what `run-windows.ps1` sets for you): `ASEPRITE_PATH` (your `aseprite.exe`), `ASEPRITE_MCP_TRANSPORT=streamable-http`, `ASEPRITE_MCP_HOST` (default `0.0.0.0`), `ASEPRITE_MCP_PORT` (default `8000`), `ASEPRITE_LIVE_QUEUE` (default `%APPDATA%\aseprite-mcp` on Windows), `ASEPRITE_SNAPSHOT_DIR` (default `~/.aseprite-mcp/snapshots`).
+
+**HTTPS:** the server itself speaks plain HTTP and has no auth or TLS built in. To accept HTTPS streaming, put a TLS-terminating reverse proxy in front of it and point clients at the proxy's `https://<host>/mcp`; bind the server itself to `127.0.0.1` (or a trusted LAN interface only) behind the proxy. Do not expose `0.0.0.0:8000` directly on an untrusted network.
+
+Stdio (`uv run -m aseprite_mcp`, the default when `ASEPRITE_MCP_TRANSPORT` is unset) still works for a client on the same machine, but it is not this fork's purpose.
 
 ## Live view (GUI)
 
-Two `live_*` tools bridge the GUI: `live_view_ping` checks the extension, and `live_refresh(filename, layer_name, frame_index)` copies one layer/frame from a file drawn by the batch tools onto the sprite **open in the Aseprite GUI**. Draw with the full batch toolset (draw_rows, draw_line, fill_area, ...) and refresh to watch the result appear. The refresh is a single undoable edit, but the sprite must be saved first (the file is the source of truth).
+Three `live_*` tools bridge the GUI: `live_view_ping` checks the extension, `live_sprite_info` reports which sprite is open, and `live_refresh(filename, layer_name, frame_index)` copies one layer/frame from a file drawn by the batch tools onto the sprite **open in the Aseprite GUI**. Aseprite stays open the whole time — the server draws into files, and live view only mirrors one layer/frame into the window. Draw with the full batch toolset (draw_rows, draw_line, fill_area, ...) and refresh to watch the result appear. The refresh is a single undoable edit, but the sprite must be saved first (the file is the source of truth), and `filename` must be an absolute path the GUI can read.
 
 Aseprite Lua has no sockets and only runs on the GUI thread, so the transport is a **file queue**: the server writes `req-<id>.json` into a shared folder, the `extension/live-view` Lua extension polls it every second, opens the referenced file and composites the layer/frame onto the open sprite inside `app.transaction`, then writes `res-<id>.json` back. On Windows the queue defaults to `%APPDATA%\aseprite-mcp` (no setup needed); override with **File > Live View: Set Queue Folder...**. Install steps: [`extension/README.md`](extension/README.md).
 
@@ -153,7 +166,7 @@ The Fable 5 tasks recreate the benchmark from [Draw Me a Swordsman](https://ljvm
 | [Variants](#references-and-variants) | 3 | Mirrored animations, direction variants, character recolors |
 | [Motion checks](#review-and-deliver) | 3 | Contact sheets, loop-seam and foot-sliding diagnostics |
 | [Style & asset packs](#review-and-deliver) | 3 | Shared style profiles, style validation, PNG/JSON asset packs |
-| [Live view](#live-view-gui) | 2 | Refresh the open GUI sprite from a file drawn by the batch tools |
+| [Live view](#live-view-gui) | 3 | Refresh the open GUI sprite from a file drawn by the batch tools |
 
 ### Canvas
 
@@ -438,33 +451,28 @@ The server also sends short pixel-art rules as MCP `instructions` when a client 
 
 ## Local Installation
 
+Start the server first, then point the client at it: `.\run-windows.ps1` from the repo root on the Windows machine, with Aseprite already installed and open. The client does not run `uv`, clone the repo, or launch Aseprite itself — it only talks to the server over streamable-http.
+
 ### Prerequisites
-- Python 3.13+
-- `uv` package manager
-- Aseprite (set `ASEPRITE_PATH` in `.env` if it is not on your PATH)
+- **Windows with Aseprite already installed** — GUI and `aseprite.exe` (default `C:\Program Files\Aseprite\aseprite.exe`). This fork uses that existing install; it does not install or download Aseprite. Leave the GUI open for live view. If `aseprite.exe` lives elsewhere, pass `-AsepritePath "C:\path\to\aseprite.exe"` to `run-windows.ps1` (or set `ASEPRITE_PATH` in `.env`).
+- Python 3.13+ and the `uv` package manager (used by `run-windows.ps1` on the Windows machine).
+- A TLS-terminating reverse proxy, **only if** clients should connect over HTTPS. The server itself listens on plain HTTP with no auth, so HTTPS clients go through the proxy, which forwards to the server bound on `127.0.0.1:8000` (see [Running](#running)).
 
 An Aseprite run that takes longer than 60 seconds is stopped and reported as an error. Set `ASEPRITE_TIMEOUT_SECONDS` in `.env` to change that limit. Calls run side by side, except that calls naming the same file wait for each other.
 
 ### Configure your MCP client
 
-Clone this repository and replace `/path/to/repo` with the absolute path to the checkout.
-The example assumes `uv` is on the MCP client’s PATH. If the client cannot find `uv`,
-use the absolute path to the executable as `command` instead. Escape backslashes in
-Windows paths (for example, `C:\\path\\to\\repo`).
+Remote (streamable-http) config — no `command`, `args`, or `env`. Use the proxy's `https://` URL when one is in front of the server:
 
 ```json
 {
   "mcpServers": {
       "aseprite": {
-          "command": "uv",
-          "args": [
-              "--directory",
-              "/path/to/repo",
-              "run",
-              "-m",
-              "aseprite_mcp"
-          ]
+          "type": "streamable-http",
+          "url": "https://<windows-host>/mcp"
       }
   }
 }
 ```
+
+For a direct, unproxied connection on a trusted network only, replace the URL with `http://<windows-host>:8000/mcp` — or `http://host.docker.internal:8000/mcp` from a client running in a container on the same machine as the Windows host. (Clients that spell the field `transport` instead of `type` set it to `"streamable-http"`.)
